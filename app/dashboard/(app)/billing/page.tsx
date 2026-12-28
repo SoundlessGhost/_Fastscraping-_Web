@@ -12,6 +12,7 @@ import BalanceList, { type BalanceRow } from "@/components/dashboard/BalanceList
 import TrialCard from "@/components/dashboard/TrialCard";
 import BillingMoney from "@/components/dashboard/BillingMoney";
 import { finishCardSetup } from "@/lib/auto-topup";
+import { clientInvoices, issueTopupInvoices } from "@/lib/topup-invoice";
 import { creditStripeSession, stripe, usd, walletBalanceCents, walletConfig } from "@/lib/wallet";
 
 export const metadata: Metadata = { title: "Billing & credits" };
@@ -72,13 +73,13 @@ export default async function BillingPage({
       : { ok: false, text: "No card was saved. Automatic top-up is not on." };
   }
 
-  const [services, invoices, trialUsed, balanceCents, txns] = await Promise.all([
+  // A payment that just came in gets its invoice before the list is read.
+  await issueTopupInvoices(user.id).catch((e) => console.error("[billing] top-up invoices", e));
+
+  const [services, invoices, company, trialUsed, balanceCents, txns] = await Promise.all([
     getCatalogForUser(user.id),
-    prisma.invoice.findMany({
-      where: { clientEmail: { equals: user.email, mode: "insensitive" } },
-      orderBy: { issueDate: "desc" },
-      take: 50,
-    }),
+    clientInvoices(user, 50),
+    prisma.billingProfile.findUnique({ where: { userId: user.id } }),
     prisma.auditLog.findFirst({ where: { actorId: user.id, action: TRIAL_AUDIT_ACTION }, select: { id: true } }),
     walletBalanceCents(user.id),
     prisma.walletTxn.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 20 }),
@@ -237,6 +238,19 @@ export default async function BillingPage({
 
       <section className="ap2-sec" aria-labelledby="inv-h">
         <h2 id="inv-h">Invoices</h2>
+        <p className="ap2-note">
+          {company ? (
+            <>
+              Every card payment gets an invoice, made out to <b>{company.companyName}</b>.{" "}
+              <Link href="/settings/general#company">Change company details</Link>
+            </>
+          ) : (
+            <>
+              Every card payment gets an invoice. <Link href="/settings/general#company">Add your company details</Link> to have
+              them made out to your company.
+            </>
+          )}
+        </p>
         {invoices.length === 0 ? (
           <div className="ap2-empty">No invoices yet. Invoices sent to {user.email} appear here with a link to pay.</div>
         ) : (

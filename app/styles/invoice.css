@@ -333,7 +333,7 @@
 }
 
 /* stack the body once the side panel would get too cramped */
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .inv-body {
     grid-template-columns: 1fr;
     gap: 20px;
@@ -376,5 +376,67 @@
   }
   .inv-totals {
     width: 100%;
+  }
+}
+
+/* the client's own line breaks: street, city, country, tax number */
+.inv-lines {
+  white-space: pre-line;
+}
+.inv-print {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 11px 16px;
+  border: 1px solid var(--hairline-strong, var(--hairline));
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.inv-print:hover {
+  background: var(--card, #fff);
+}
+
+/* ---- paper / "Save as PDF": one clean A4 page, no buttons ---- */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  .inv-wrap {
+    display: block;
+    padding: 0;
+    background: #fff;
+  }
+  .inv-card {
+    max-width: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .inv-parties {
+    grid-template-columns: 1fr 1fr;
+  }
+  .inv-body {
+    display: block;
+  }
+  .inv-aside {
+    position: static;
+    width: 74mm;
+    margin: 18px 0 0 auto;
+    break-inside: avoid;
+  }
+  .inv-print,
+  .inv-pay {
+    display: none;
+  }
+  .inv-card * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 }

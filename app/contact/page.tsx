@@ -102,7 +102,7 @@ export default function ContactPage() {
             />
           </div>
           <p className="fsx-p" style={{ fontSize: 14 }}>
-            {COMPANY.legalName} · {COMPANY_ADDRESS_LINE}. US-registered, engineering team in Bangladesh.
+            {COMPANY.legalName} · {COMPANY_ADDRESS_LINE}
           </p>
         </div>
         <ContactFormUV />

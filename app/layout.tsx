@@ -143,8 +143,7 @@ const organizationLd = {
       "https://upwork.com/freelancers/khalidalsaba",
     ],
   },
-  // Registered address of the LLC. The delivery team sits in Bangladesh — that
-  // is the areaServed/location below, not a second postal address.
+  // Registered address of the LLC, and the only address the site states here.
   address: {
     "@type": "PostalAddress",
     streetAddress: COMPANY.address.street,
@@ -152,16 +151,6 @@ const organizationLd = {
     addressRegion: COMPANY.address.region,
     postalCode: COMPANY.address.postalCode,
     addressCountry: COMPANY.address.countryCode,
-  },
-  location: {
-    "@type": "Place",
-    name: "Operations",
-    address: {
-      "@type": "PostalAddress",
-      addressLocality: COMPANY.operations.city,
-      addressRegion: COMPANY.operations.region,
-      addressCountry: "BD",
-    },
   },
   sameAs: [
     COMPANY.linkedin,

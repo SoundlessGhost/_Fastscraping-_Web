@@ -65,7 +65,7 @@ const optText = (max: number) =>
 export const InvoiceInput = z.object({
   clientName: z.string().trim().min(1, "Client name is required.").max(160),
   clientEmail: optText(200),
-  clientAddress: optText(300),
+  clientAddress: optText(500),
   items: z.array(Item).min(1, "Add at least one line item."),
   currency: z.string().trim().max(3).default("USD"),
   taxAmount: z.number().min(0).max(1_000_000_000).default(0),

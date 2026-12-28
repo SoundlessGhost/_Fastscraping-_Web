@@ -68,6 +68,8 @@ model User {
   creditGrants   CreditGrant[]
   autoTopup      AutoTopup?
   autoCharges    AutoCharge[]
+  billingProfile BillingProfile?
+  invoices       Invoice[]
 
   @@index([role])
 }
@@ -245,10 +247,32 @@ model Invoice {
   paymentUrl    String?
   issueDate     DateTime      @default(now())
   dueDate       DateTime?
+  /// Set on invoices the system makes for a card payment (lib/topup-invoice.ts);
+  /// null on the ones an admin writes by hand.
+  userId        String?
+  walletTxnId   String?       @unique
+  /// Issued before the client gave their company details; filled in when they do.
+  billToPending Boolean       @default(false)
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  walletTxn WalletTxn? @relation(fields: [walletTxnId], references: [id], onDelete: SetNull)
+
   @@index([createdAt])
+  @@index([userId])
+}
+
+/// The company a client wants on their invoices.
+model BillingProfile {
+  userId      String   @id
+  companyName String
+  address     String
+  country     String
+  taxId       String?
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 /// Trail of admin/user actions.
@@ -290,7 +314,8 @@ model WalletTxn {
   applyState      String?
   createdAt       DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoice Invoice?
 
   @@index([userId, createdAt])
   @@index([applyState])

@@ -1,15 +1,10 @@
 import { NextResponse } from "next/server";
-import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { adminOr401 } from "@/lib/auth/guard";
 import { InvoiceInput } from "@/lib/invoice";
+import { invoiceNumber, invoiceToken } from "@/lib/topup-invoice";
 
 export const runtime = "nodejs";
-
-/// Unguessable URL secret.
-const genToken = () => randomBytes(18).toString("base64url");
-/// Human reference, e.g. INV-8F3A2C.
-const genNumber = () => `INV-${randomBytes(3).toString("hex").toUpperCase()}`;
 
 function parseDate(s: string | null | undefined): Date | null {
   if (!s) return null;
@@ -36,8 +31,8 @@ export async function POST(req: Request) {
     try {
       created = await prisma.invoice.create({
         data: {
-          token: genToken(),
-          number: genNumber(),
+          token: invoiceToken(),
+          number: invoiceNumber(),
           clientName: d.clientName,
           clientEmail: d.clientEmail,
           clientAddress: d.clientAddress,

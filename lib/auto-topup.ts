@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { stripe, walletConfig } from "@/lib/wallet";
 import { applyTopup, creditsEnabled, lockWallet, moveToCredits, readCreditKey } from "@/lib/credits";
 import { notifyClient, notifyTeam } from "@/lib/billing-email";
+import { issueTopupInvoices } from "@/lib/topup-invoice";
 import { usd } from "@/lib/money";
 
 /// Automatic top-up: the client saves a card once on Stripe's page and picks a
@@ -115,7 +116,7 @@ export async function settleCharge(chargeId: string, pi: Stripe.PaymentIntent): 
   await notifyClient(
     charge.user.email,
     `Automatic top-up: ${usd(cents)} added`,
-    `Your API credits were running low, so we charged your saved card ${usd(cents)}. The credits arrive on your API key within a minute.\n\nYou can change the amount, set a different monthly limit or turn this off at any time on the billing page.`,
+    `Your API credits were running low, so we charged your saved card ${usd(cents)}. The credits arrive on your API key within a minute.\n\nYou can change the amount, set a different monthly limit or turn this off at any time on the billing page. The invoice is there too.`,
   );
   await notifyTeam(`[Wallet] ${usd(cents)} automatic top-up · ${charge.user.email}`, `${charge.user.email} was topped up automatically by ${usd(cents)}.\nStripe payment: ${pi.id}\n\nCredits are added to their key by the system.`);
 }
@@ -350,6 +351,9 @@ export async function billingTick(): Promise<void> {
     const rules = await prisma.autoTopup.findMany({ where: { enabled: true, user: { status: "ACTIVE" } } });
     await each(rules, (r) => safe("check rule", () => checkRule(r)));
   }
+
+  // Last, and on its own: paperwork never holds up a payment.
+  await safe("top-up invoices", () => issueTopupInvoices());
 }
 
 const g = globalThis as unknown as { __billingWorker?: boolean };

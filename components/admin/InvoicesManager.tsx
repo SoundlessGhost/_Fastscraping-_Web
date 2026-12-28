@@ -265,6 +265,7 @@ export default function InvoicesManager({ invoices }: { invoices: AdminInvoice[]
     if (!ok) return;
     const res = await fetch(`/api/admin/invoices/${inv.id}`, { method: "DELETE" });
     if (res.ok) router.refresh();
+    else setError((await res.json().catch(() => ({}))).error ?? "Could not delete.");
   };
 
   return (
@@ -283,6 +284,8 @@ export default function InvoicesManager({ invoices }: { invoices: AdminInvoice[]
         )}
       </div>
 
+      {!draft && error && <p className="cn-err">{error}</p>}
+
       {/* ---- form ---- */}
       {draft && (
         <div className="adm-card invx-form">
@@ -298,7 +301,7 @@ export default function InvoicesManager({ invoices }: { invoices: AdminInvoice[]
               </label>
               <label>
                 <span className="cn-l">Client address <i>optional</i></span>
-                <input className="cn-in" value={draft.clientAddress} onChange={(e) => set("clientAddress", e.target.value)} />
+                <textarea className="cn-in" rows={3} value={draft.clientAddress} onChange={(e) => set("clientAddress", e.target.value)} />
               </label>
             </div>
 

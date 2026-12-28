@@ -3,13 +3,21 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { bdt, computeTotals, lineAmount, money, moneyUnit, type InvoiceItem } from "@/lib/invoice";
 import { COMPANY } from "@/lib/company";
+import PrintButton from "@/components/ui/PrintButton";
 import "@/app/styles/invoice.css";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  robots: { index: false, follow: false }, // invoices are private links, never indexed
-};
+// The title is also the file name the browser suggests for "Save as PDF", so it
+// carries the invoice number — but only for someone who holds the right token.
+export async function generateMetadata({ params }: { params: Promise<{ id: string; token: string }> }): Promise<Metadata> {
+  const { id, token } = await params;
+  const inv = await prisma.invoice.findUnique({ where: { id }, select: { token: true, number: true } });
+  return {
+    ...(inv && inv.token === token ? { title: { absolute: `Invoice ${inv.number} - ${COMPANY.legalName}` } } : {}),
+    robots: { index: false, follow: false }, // invoices are private links, never indexed
+  };
+}
 
 const fmtDate = (d: Date) =>
   d.toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
@@ -66,7 +74,7 @@ export default async function InvoicePage({
           <div className="inv-panel">
             <div className="inv-meta-h">Billed to</div>
             <div className="inv-strong">{inv.clientName}</div>
-            {inv.clientAddress && <div className="inv-muted">{inv.clientAddress}</div>}
+            {inv.clientAddress && <div className="inv-muted inv-lines">{inv.clientAddress}</div>}
             {inv.clientEmail && <div className="inv-muted">{inv.clientEmail}</div>}
           </div>
         </div>
@@ -88,7 +96,7 @@ export default async function InvoicePage({
             </div>
           )}
           <div className="inv-ds-cell inv-ds-amt">
-            <span className="inv-meta-h">Amount due</span>
+            <span className="inv-meta-h">{paid ? "Amount paid" : "Amount due"}</span>
             <span className="inv-ds-v">{money(total, cur)}</span>
           </div>
         </div>
@@ -131,7 +139,7 @@ export default async function InvoicePage({
                 </div>
               )}
               <div className="inv-total-row inv-grand">
-                <span>Total due</span>
+                <span>{paid ? "Total paid" : "Total due"}</span>
                 <span>{money(total, cur)}</span>
               </div>
               {/* optional BDT line — the admin sets the rate per invoice */}
@@ -160,6 +168,7 @@ export default async function InvoicePage({
             ) : (
               <div className="inv-paidnote">A payment link will be added shortly.</div>
             )}
+            <PrintButton className="inv-print">Save as PDF</PrintButton>
           </aside>
         </div>
 

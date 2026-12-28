@@ -23,7 +23,6 @@ export default function Footer() {
           <span>
             {COMPANY.legalName} · {COMPANY_ADDRESS_LINE}
           </span>
-          <span>US-registered, engineering team in Bangladesh.</span>
           <span>
             <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a> ·{" "}
             <a href={`tel:${COMPANY_PHONE_E164}`}>{COMPANY.phone}</a>

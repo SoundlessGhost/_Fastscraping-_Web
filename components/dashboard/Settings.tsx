@@ -9,6 +9,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import AvatarPicker from "@/components/dashboard/AvatarPicker";
 import AddKeyDialog from "@/components/dashboard/AddKeyDialog";
 import { useConfirm } from "@/components/ui/Confirm";
+import CompanyDetails, { type CompanyInfo, type InvoiceRow } from "@/components/dashboard/CompanyDetails";
 
 // Everything a client manages about themselves, laid out as label→control rows
 // (not cards). The /settings sub-pages each render one `section`.
@@ -130,6 +131,7 @@ export default function Settings({
   memberSince,
   devices,
   section = "all",
+  billing,
 }: {
   user: SessionUser;
   services: ServiceNode[];
@@ -138,6 +140,8 @@ export default function Settings({
   memberSince: string | null;
   devices: DeviceSession[];
   section?: "general" | "keys" | "account" | "all";
+  /// The company on their invoices, and the latest invoices (profile page only).
+  billing?: { company: CompanyInfo; saved: boolean; invoices: InvoiceRow[] };
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -369,6 +373,8 @@ export default function Settings({
               </div>
             </form>
           </section>
+
+          {billing ? <CompanyDetails {...billing} /> : null}
 
           {/* PASSWORD */}
           <section className="set-sec">

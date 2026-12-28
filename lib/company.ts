@@ -5,10 +5,11 @@
 /// The registered address is the company's registered-agent office, which is
 /// also its mailing and principal office address on the filing.
 ///
-/// The delivery team works from Bangladesh. Both facts are stated publicly on
-/// purpose: the US entity is who you contract and pay, and GDPR requires us to
-/// be straight about where data is actually processed. Never quietly drop the
-/// second half to make the first look tidier.
+/// The delivery team works from Bangladesh. The footer and the contact page give
+/// only the registered US address (owner's decision, 28 Dec 2026: the card
+/// networks want the stated country to match the Stripe account). The privacy
+/// policy still says where the team works and where data is processed, because
+/// GDPR requires it. Never drop it there.
 export const COMPANY = {
   /// Brand / trading name — what the site calls itself everywhere.
   name: "Fastscraping",
@@ -27,7 +28,7 @@ export const COMPANY = {
     countryCode: "US",
   },
 
-  /// Where the people are. Stated openly — see the note above.
+  /// Where the people are. Stated in the privacy policy — see the note above.
   operations: {
     city: "Sirajganj",
     region: "Rajshahi",

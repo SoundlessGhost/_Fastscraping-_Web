@@ -61,6 +61,10 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   const existing = await prisma.invoice.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ ok: false, error: "Invoice not found." }, { status: 404 });
 
+  if (existing.walletTxnId) {
+    return NextResponse.json({ ok: false, error: "This invoice belongs to a card payment, so it can't be deleted. Edit it instead." }, { status: 409 });
+  }
+
   await prisma.invoice.delete({ where: { id } });
   await prisma.auditLog.create({
     data: { actorId: admin.id, action: "admin.invoice_delete", target: existing.number },
