@@ -65,6 +65,9 @@ model User {
   auditLogs      AuditLog[]      @relation("actor")
   avatar         Avatar?
   walletTxns     WalletTxn[]
+  creditGrants   CreditGrant[]
+  autoTopup      AutoTopup?
+  autoCharges    AutoCharge[]
 
   @@index([role])
 }
@@ -274,14 +277,103 @@ model WalletTxn {
   currency        String   @default("USD")
   /// TOPUP | ADJUST
   kind            String
-  /// stripe | bank | admin
+  /// stripe | bank | admin | credits (money moved onto an API key, or back)
   source          String
+  /// cs_... for a Checkout top-up, pi_... for an automatic one.
   stripeSessionId String?  @unique
   note            String?
   actorId         String?
+  /// Top-ups only: the key (ClientService.id) this money should become request
+  /// credits on. WAIT until it is converted, then DONE, or SKIP when it cannot
+  /// be and the money stays in the wallet.
+  applyKeyId      String?
+  applyState      String?
   createdAt       DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  @@index([applyState])
+}
+
+/// Request credits bought with wallet money, on their way to an API key. The
+/// key's backend collects PENDING rows, raises the key's quota once per id and
+/// reports back. A FAILED grant returns its money to the wallet.
+model CreditGrant {
+  id          String    @id @default(cuid())
+  userId      String
+  keyId       String
+  /// sha256 of the API key, so the key itself never leaves this server.
+  keyHash     String
+  /// HMAC(API key, id). The backend must send it back to settle the grant.
+  proof       String
+  requests    Int
+  amountCents Int
+  per1000     Float
+  /// PENDING | APPLIED | FAILED
+  status      String    @default("PENDING")
+  error       String?
+  totalAfter  Int?
+  alertedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  settledAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// One client's automatic top-up rule: when the key runs low, charge the saved
+/// card. Card details live at Stripe; only the ids and the last four digits are
+/// kept here.
+model AutoTopup {
+  userId            String    @id
+  enabled           Boolean   @default(false)
+  keyId             String
+  thresholdRequests Int
+  amountCents       Int
+  monthlyCapCents   Int
+  stripeCustomerId  String?
+  paymentMethodId   String?
+  cardBrand         String?
+  cardLast4         String?
+  /// The Checkout setup session we are waiting for; cleared once used, so an
+  /// old or repeated webhook can never switch the rule back on.
+  setupSessionId    String?
+  /// When the client ticked the authorisation box.
+  consentAt         DateTime?
+  /// Why it stopped (declined card, removed key). Null while it is healthy.
+  pausedReason      String?
+  /// "YYYY-MM" of the last monthly-limit email, so it is sent once a month.
+  capNotifiedFor    String?
+  lastCheckedAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([enabled])
+}
+
+/// One automatic card charge. The row is written before Stripe is called and
+/// its id is the idempotency key, so a crash or retry can never charge twice.
+model AutoCharge {
+  id              String   @id @default(cuid())
+  userId          String
+  keyId           String
+  amountCents     Int
+  customerId      String
+  paymentMethodId String
+  /// PENDING | SUCCEEDED | FAILED
+  status          String   @default("PENDING")
+  paymentIntentId String?  @unique
+  error           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status])
 }

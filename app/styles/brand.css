@@ -358,7 +358,17 @@ main.lg-split {
 .ap2-amt--in input { width: 70px; border: 0; outline: 0; font: 700 14px/1 var(--uv-sans); color: var(--uv-ink); background: transparent; }
 .ap2-amt--in:focus-within { border-color: var(--uv); box-shadow: 0 0 0 1px var(--uv) inset; }
 .ap2-wallet-add .ap2-btn { justify-self: start; }
+.ap2-wallet-bal .ap2-btn { align-self: flex-start; border-color: #fff; }
 @media (max-width: 760px) { .ap2-wallet { grid-template-columns: 1fr; } }
+.ap2-auto { display: grid; gap: 14px; background: #fff; border: 1px solid var(--uv-line); border-radius: 12px; padding: 22px; }
+.ap2-auto-top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.ap2-auto-top h3 { margin: 0; font-size: 16px; font-weight: 800; }
+.ap2-auto > p { margin: 0; color: var(--uv-muted); font-size: 14px; line-height: 1.5; }
+.ap2-auto-form { display: grid; gap: 14px 18px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); align-items: start; }
+.ap2-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.5; color: var(--uv-body); cursor: pointer; }
+.ap2-check input { flex: none; width: 17px; height: 17px; margin-top: 2px; accent-color: var(--uv); }
+.ap2-link { border: 0; background: transparent; padding: 0; font: 700 13.5px/1.4 var(--uv-sans); color: var(--uv); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.ap2-link:focus-visible { outline: 2px solid var(--uv); outline-offset: 2px; }
 
 /* admin wallet panel */
 .adm-wallet { display: grid; gap: 12px; background: #fff; border: 1px solid var(--uv-line); border-radius: 12px; padding: 18px; margin: 0 0 20px; font-family: var(--uv-sans); color: var(--uv-ink); }

@@ -59,10 +59,18 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   }
   const services: ServiceNode[] = [...bySlug.values()];
 
-  const [balanceCents, txns] = await Promise.all([
+  const [balanceCents, txns, rule, grants] = await Promise.all([
     walletBalanceCents(user.id),
     prisma.walletTxn.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 30 }),
+    prisma.autoTopup.findUnique({ where: { userId: user.id } }),
+    prisma.creditGrant.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
+  const auto = rule
+    ? `${rule.enabled ? "ON" : "off"} · below ${rule.thresholdRequests.toLocaleString("en-US")} requests add ${usd(rule.amountCents)}, max ${usd(rule.monthlyCapCents)} a month${
+        rule.cardLast4 ? ` · card ending ${rule.cardLast4}` : " · no card saved"
+      }${rule.pausedReason ? ` · ${rule.pausedReason}` : ""}`
+    : null;
+  const GRANT: Record<string, string> = { PENDING: "Waiting", APPLIED: "Added to key", FAILED: "Failed, money returned" };
   const df = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric" });
 
   return (
@@ -81,6 +89,14 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
       <WalletAdmin
         userId={user.id}
         balance={usd(balanceCents)}
+        auto={auto}
+        grants={grants.map((g) => ({
+          id: g.id,
+          date: df.format(g.createdAt),
+          requests: g.requests.toLocaleString("en-US"),
+          amount: usd(g.amountCents),
+          status: GRANT[g.status] ?? g.status,
+        }))}
         txns={txns.map((t) => ({ id: t.id, date: df.format(t.createdAt), source: t.source, note: t.note, amount: usd(t.amountCents) }))}
       />
 

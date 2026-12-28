@@ -29,5 +29,13 @@ export async function register() {
     } catch (err) {
       console.error("[startup] IMAP IDLE worker failed to start:", err);
     }
+
+    // Turns paid top-ups into API credits and runs automatic top-ups.
+    try {
+      const { startBillingWorker } = await import("./lib/auto-topup");
+      startBillingWorker();
+    } catch (err) {
+      console.error("[startup] billing worker failed to start:", err);
+    }
   }
 }

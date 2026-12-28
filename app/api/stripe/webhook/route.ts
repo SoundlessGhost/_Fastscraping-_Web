@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { prisma } from "@/lib/db";
 import { COMPANY } from "@/lib/company";
 import { creditStripeSession, stripe, usd } from "@/lib/wallet";
+import { finishCardSetup, settleCharge } from "@/lib/auto-topup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,9 +26,20 @@ export async function POST(req: Request) {
 
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data.object as Stripe.Checkout.Session;
+    if (session.metadata?.purpose === "auto_topup_setup") {
+      await finishCardSetup(session.id);
+      return NextResponse.json({ received: true });
+    }
     if (session.metadata?.purpose !== "wallet_topup") return NextResponse.json({ received: true });
     const result = await creditStripeSession(session);
     if (result === "credited") await notifyTopup(session).catch((e) => console.error("[stripe] notify failed", e));
+  }
+
+  // Normally the worker has already recorded this from Stripe's direct answer;
+  // this covers a restart in between. Recording twice is impossible.
+  if (event.type === "payment_intent.succeeded") {
+    const pi = event.data.object as Stripe.PaymentIntent;
+    if (pi.metadata?.purpose === "auto_topup" && pi.metadata.chargeId) await settleCharge(pi.metadata.chargeId, pi);
   }
 
   return NextResponse.json({ received: true });
@@ -42,6 +54,10 @@ async function notifyTopup(session: Stripe.Checkout.Session) {
     from: process.env.CONTACT_FROM ?? "Fastscraping <notes@fastscraping.com>",
     to: process.env.BILLING_NOTIFY_TO ?? process.env.CONTACT_TO ?? COMPANY.email,
     subject: `[Wallet] ${amount} card top-up · ${user?.email ?? "unknown"}`,
-    text: `${user?.email ?? "A client"} added ${amount} to their wallet by card.\nStripe session: ${session.id}\n\nMove it onto their API key credits from Admin > Users.`,
+    text: `${user?.email ?? "A client"} added ${amount} to their wallet by card.\nStripe session: ${session.id}\n\n${
+      session.metadata?.keyId
+        ? "Request credits are added to their API key automatically."
+        : "It stays in the wallet. Move it onto their API key credits from Admin > Users."
+    }`,
   });
 }

@@ -10,7 +10,8 @@ import { creditPacks, trialConfig, TRIAL_AUDIT_ACTION } from "@/lib/billing";
 import { BOOK_CALL_URL } from "@/lib/site-links";
 import BalanceList, { type BalanceRow } from "@/components/dashboard/BalanceList";
 import TrialCard from "@/components/dashboard/TrialCard";
-import WalletCard from "@/components/dashboard/WalletCard";
+import BillingMoney from "@/components/dashboard/BillingMoney";
+import { finishCardSetup } from "@/lib/auto-topup";
 import { creditStripeSession, stripe, usd, walletBalanceCents, walletConfig } from "@/lib/wallet";
 
 export const metadata: Metadata = { title: "Billing & credits" };
@@ -21,7 +22,7 @@ const dateFmt = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "shor
 export default async function BillingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ topup?: string; session_id?: string }>;
+  searchParams: Promise<{ topup?: string; auto?: string; session_id?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/dashboard/login");
@@ -38,7 +39,12 @@ export default async function BillingPage({
         await creditStripeSession(session);
         topupNote =
           session.payment_status === "paid"
-            ? { ok: true, text: `Payment received: ${usd(session.amount_total ?? 0)} added to your wallet. Thank you.` }
+            ? {
+                ok: true,
+                text: session.metadata?.keyId
+                  ? `Payment received: ${usd(session.amount_total ?? 0)}. Your request credits arrive on your API key within a minute. Thank you.`
+                  : `Payment received: ${usd(session.amount_total ?? 0)} added to your wallet. Thank you.`,
+              }
             : { ok: true, text: "Payment is processing. Your wallet updates as soon as the bank confirms it." };
       }
     } catch (e) {
@@ -47,6 +53,23 @@ export default async function BillingPage({
     }
   } else if (sp.topup === "cancelled") {
     topupNote = { ok: false, text: "Payment cancelled. Nothing was charged." };
+  } else if (sp.auto === "saved" && sp.session_id && wallet.cardEnabled && /^cs_[A-Za-z0-9_]+$/.test(sp.session_id)) {
+    // Same idea for a saved card. Only a session this account started counts.
+    try {
+      const mine = await prisma.autoTopup.findFirst({ where: { userId: user.id, setupSessionId: sp.session_id }, select: { userId: true } });
+      if (mine) await finishCardSetup(sp.session_id);
+    } catch (e) {
+      console.error("[billing] card setup lookup failed", e);
+    }
+    const rule = await prisma.autoTopup.findUnique({ where: { userId: user.id }, select: { enabled: true } });
+    topupNote = rule?.enabled
+      ? { ok: true, text: "Card saved. Automatic top-up is on." }
+      : { ok: true, text: "Stripe is confirming your card. Automatic top-up turns on in a minute." };
+  } else if (sp.auto === "cancelled") {
+    const rule = await prisma.autoTopup.findUnique({ where: { userId: user.id }, select: { enabled: true, cardLast4: true } });
+    topupNote = rule?.enabled
+      ? { ok: true, text: `No new card was saved. Automatic top-up stays on with your card ending ${rule.cardLast4 ?? "••••"}.` }
+      : { ok: false, text: "No card was saved. Automatic top-up is not on." };
   }
 
   const [services, invoices, trialUsed, balanceCents, txns] = await Promise.all([
@@ -92,8 +115,9 @@ export default async function BillingPage({
 
       <section className="ap2-sec" aria-labelledby="wal-h">
         <h2 id="wal-h">Wallet</h2>
-        <WalletCard
+        <BillingMoney
           balance={usd(balanceCents)}
+          balanceCents={balanceCents}
           cardEnabled={wallet.cardEnabled}
           min={wallet.min}
           max={wallet.max}
@@ -117,7 +141,9 @@ export default async function BillingPage({
                     <td>{dateFmt.format(t.createdAt)}</td>
                     <td>
                       {t.source === "stripe"
-                        ? "Card top-up"
+                        ? t.stripeSessionId?.startsWith("pi_")
+                          ? "Automatic top-up"
+                          : "Card top-up"
                         : t.source === "bank"
                           ? "Bank transfer"
                           : t.amountCents < 0

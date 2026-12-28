@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { stripe, walletConfig } from "@/lib/wallet";
+import { creditsEnabled } from "@/lib/credits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,15 @@ export async function POST(req: Request) {
     );
   }
 
+  // Which key the money should become request credits on. Optional: without it
+  // the money simply stays in the wallet.
+  let keyId = "";
+  if (creditsEnabled() && typeof body?.keyId === "string" && body.keyId) {
+    const own = await prisma.clientService.findFirst({ where: { id: body.keyId, userId: user.id }, select: { id: true } });
+    if (!own) return NextResponse.json({ ok: false, error: "That API key was not found. Refresh the page and try again." }, { status: 400 });
+    keyId = own.id;
+  }
+
   // Light abuse guard: at most 10 checkout attempts per account per hour.
   const recent = await prisma.auditLog.count({
     where: { actorId: user.id, action: "wallet.checkout", createdAt: { gt: new Date(Date.now() - 3600_000) } },
@@ -42,7 +52,7 @@ export async function POST(req: Request) {
       mode: "payment",
       customer_email: user.email,
       client_reference_id: user.id,
-      metadata: { userId: user.id, purpose: "wallet_topup" },
+      metadata: { userId: user.id, purpose: "wallet_topup", ...(keyId ? { keyId } : {}) },
       payment_intent_data: { metadata: { userId: user.id, purpose: "wallet_topup" }, description: "Fastscraping wallet top-up" },
       line_items: [
         {

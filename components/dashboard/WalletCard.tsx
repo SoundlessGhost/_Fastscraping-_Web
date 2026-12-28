@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { CreditKey } from "@/lib/credits";
 
 type Props = {
   balance: string;
@@ -9,11 +10,15 @@ type Props = {
   max: number;
   presets: number[];
   email: string;
+  /// Keys the money can become request credits on. Empty = it stays in the wallet.
+  keys?: CreditKey[];
+  balanceCents?: number;
+  onMoved?: () => void;
 };
 
 /// Wallet balance + "Add balance". Card payments go to Stripe's hosted page;
 /// bank transfers become an invoice request to the team.
-export default function WalletCard({ balance, cardEnabled, min, max, presets, email }: Props) {
+export default function WalletCard({ balance, cardEnabled, min, max, presets, email, keys = [], balanceCents = 0, onMoved }: Props) {
   const [amount, setAmount] = useState<number>(presets[1] ?? presets[0] ?? min);
   const [custom, setCustom] = useState("");
   const [mode, setMode] = useState<"card" | "bank">(cardEnabled ? "card" : "bank");
@@ -21,6 +26,12 @@ export default function WalletCard({ balance, cardEnabled, min, max, presets, em
   const [err, setErr] = useState("");
   const [sent, setSent] = useState(false);
   const [company, setCompany] = useState("");
+  // "" = the default (first key); "wallet" = leave the money in the wallet.
+  const [target, setTarget] = useState("");
+  const [moving, setMoving] = useState(false);
+  const [moved, setMoved] = useState("");
+  const key = target === "wallet" ? undefined : (keys.find((k) => k.id === target) ?? keys[0]);
+  const requests = (usdAmount: number, k: CreditKey) => Math.floor((usdAmount * 1000) / k.per1000 + 1e-6).toLocaleString("en-US");
 
   const value = custom ? Math.round(Number(custom)) : amount;
   const valid = Number.isFinite(value) && value >= min && (mode === "bank" || value <= max);
@@ -33,7 +44,7 @@ export default function WalletCard({ balance, cardEnabled, min, max, presets, em
       const r = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amountUsd: value }),
+        body: JSON.stringify({ amountUsd: value, keyId: key?.id }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.url) throw new Error(d.error || "Could not open the payment page.");
@@ -41,6 +52,27 @@ export default function WalletCard({ balance, cardEnabled, min, max, presets, em
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not open the payment page.");
       setBusy(false);
+    }
+  }
+
+  async function moveBalance() {
+    if (!key) return;
+    setMoving(true);
+    setErr("");
+    try {
+      const r = await fetch("/api/billing/credits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyId: key.id }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || "Could not move the balance.");
+      setMoved(`${Number(d.requests).toLocaleString("en-US")} requests are on their way to "${key.label}". This takes up to a minute.`);
+      onMoved?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not move the balance.");
+    } finally {
+      setMoving(false);
     }
   }
 
@@ -74,7 +106,17 @@ export default function WalletCard({ balance, cardEnabled, min, max, presets, em
       <div className="ap2-wallet-bal">
         <span className="ap2-wallet-k">Wallet balance</span>
         <span className="ap2-wallet-v">{balance}</span>
-        <span className="ap2-note">Prepaid USD. We move it onto your API keys as request credits at your agreed rate.</span>
+        {key && balanceCents > 0 && !moved ? (
+          <button className="ap2-btn ap2-btn--out" onClick={moveBalance} disabled={moving}>
+            {moving ? "Moving…" : `Turn into ${requests(balanceCents / 100, key)} requests`}
+          </button>
+        ) : null}
+        {moved ? <span className="ap2-note">{moved}</span> : null}
+        <span className="ap2-note">
+          {keys.length > 0
+            ? "Card payments become request credits on your API key within a minute."
+            : "Prepaid USD. We move it onto your API keys as request credits at your agreed rate."}
+        </span>
       </div>
 
       <div className="ap2-wallet-add">
@@ -119,6 +161,24 @@ export default function WalletCard({ balance, cardEnabled, min, max, presets, em
             {mode === "card" ? (
               cardEnabled ? (
                 <>
+                  {keys.length > 0 ? (
+                    <div className="ap2-field">
+                      <label htmlFor="wl-key">Add to</label>
+                      <select id="wl-key" value={target === "wallet" ? "wallet" : (key?.id ?? "")} onChange={(e) => setTarget(e.target.value)}>
+                        {keys.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.label} ({k.mask})
+                          </option>
+                        ))}
+                        <option value="wallet">Keep it in my wallet</option>
+                      </select>
+                      {key && valid ? (
+                        <p className="ap2-note">
+                          ${value.toLocaleString("en-US")} = {requests(value, key)} requests (${key.per1000.toFixed(2)} per 1,000)
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <button className="ap2-btn" onClick={payByCard} disabled={busy || !valid}>
                     {busy ? "Opening secure checkout…" : `Add $${(valid ? value : 0).toLocaleString("en-US")} by card`}
                   </button>

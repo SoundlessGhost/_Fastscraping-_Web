@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { adminOr401 } from "@/lib/auth/guard";
+import { lockWallet } from "@/lib/credits";
+import { usd } from "@/lib/money";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,9 +30,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!user) return NextResponse.json({ ok: false, error: "User not found." }, { status: 404 });
 
   const cents = Math.round(amount * 100);
-  const txn = await prisma.walletTxn.create({
-    data: { userId: id, amountCents: cents, kind: source === "bank" ? "TOPUP" : "ADJUST", source, note, actorId: gate.admin.id },
+  // Same lock as the automatic move, so the same dollar is never used twice.
+  const res = await prisma.$transaction(async (tx) => {
+    await lockWallet(tx, id);
+    const have = (await tx.walletTxn.aggregate({ where: { userId: id }, _sum: { amountCents: true } }))._sum.amountCents ?? 0;
+    if (cents < 0 && have + cents < 0) return { have };
+    return {
+      txn: await tx.walletTxn.create({
+        data: { userId: id, amountCents: cents, kind: source === "bank" ? "TOPUP" : "ADJUST", source, note, actorId: gate.admin.id },
+      }),
+    };
   });
+  if (!res.txn) {
+    return NextResponse.json({ ok: false, error: `The wallet only holds ${usd(res.have ?? 0)}. It may have been turned into API credits already.` }, { status: 409 });
+  }
+  const txn = res.txn;
   await prisma.auditLog.create({
     data: { actorId: gate.admin.id, action: "wallet.admin_entry", target: id, meta: { cents, source, note, txn: txn.id } },
   });

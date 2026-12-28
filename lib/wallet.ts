@@ -1,6 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { prisma } from "@/lib/db";
+import { applyTopup } from "@/lib/credits";
 
 /// Prepaid wallet: clients add USD by card (Stripe Checkout) or by bank
 /// transfer against an invoice. Card data never touches this server; Stripe
@@ -40,7 +41,16 @@ let _stripe: Stripe | null = null;
 export function stripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("STRIPE_SECRET_KEY is not set");
-  if (!_stripe) _stripe = new Stripe(key, { maxNetworkRetries: 2, timeout: 20000 });
+  if (!_stripe) {
+    // Tests point this at a local stand-in. Never honoured in production, so a
+    // stray variable can not redirect real payments.
+    const mock = process.env.NODE_ENV !== "production" ? process.env.STRIPE_MOCK_PORT : undefined;
+    _stripe = new Stripe(key, {
+      maxNetworkRetries: 2,
+      timeout: 20000,
+      ...(mock ? { host: "127.0.0.1", port: Number(mock), protocol: "http" as const } : {}),
+    });
+  }
   return _stripe;
 }
 
@@ -49,9 +59,7 @@ export async function walletBalanceCents(userId: string): Promise<number> {
   return agg._sum.amountCents ?? 0;
 }
 
-export function usd(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
+export { usd } from "@/lib/money";
 
 /// Credit a paid Checkout Session exactly once. Safe to call from both the
 /// webhook and the success redirect: the unique stripeSessionId makes the
@@ -63,8 +71,10 @@ export async function creditStripeSession(session: Stripe.Checkout.Session): Pro
   if (!userId || cents <= 0 || (session.currency ?? "usd").toLowerCase() !== "usd") return "skipped";
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!user) return "skipped";
+  const applyKeyId = session.metadata?.keyId || null;
+  let txnId: string;
   try {
-    await prisma.walletTxn.create({
+    const txn = await prisma.walletTxn.create({
       data: {
         userId,
         amountCents: cents,
@@ -72,8 +82,11 @@ export async function creditStripeSession(session: Stripe.Checkout.Session): Pro
         source: "stripe",
         stripeSessionId: session.id,
         note: `Card top-up ${typeof session.payment_intent === "string" ? session.payment_intent : ""}`.trim(),
+        applyKeyId,
+        applyState: applyKeyId ? "WAIT" : null,
       },
     });
+    txnId = txn.id;
   } catch (e) {
     if ((e as { code?: string })?.code === "P2002") return "duplicate";
     throw e;
@@ -81,5 +94,8 @@ export async function creditStripeSession(session: Stripe.Checkout.Session): Pro
   await prisma.auditLog.create({
     data: { actorId: userId, action: WALLET_TOPUP_ACTION, target: session.id, meta: { cents, source: "stripe" } },
   });
+  // Turn it into request credits right away. If the key's backend is slow, the
+  // billing worker picks it up again within a minute.
+  if (applyKeyId) void applyTopup(txnId).catch((e) => console.error("[wallet] apply failed, will retry", e));
   return "credited";
 }
