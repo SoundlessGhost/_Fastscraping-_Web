@@ -40,16 +40,21 @@ export type KeyInfo = {
 /// price simply shows no cost.
 export type Pricing = { per1000: number; currency: string };
 
-/// `notFound` = the product genuinely wasn't there, `billable` = completed +
-/// notFound. The orchestrator charges for those two and not for failed /
-/// captcha / pending, so its own totals count billable jobs only — the UI has
-/// to say the same thing or the numbers won't add up for the client.
+/// `billable` = the jobs the backend charges for; failed / captcha / pending
+/// never are, so its own totals count billable jobs only — the UI has to say
+/// the same thing or the numbers won't add up for the client.
+///
+/// Whether `notFound` is inside `billable` depends on the backend, and
+/// `notFoundBilled` says which: ANA charges for a valid search with no flights;
+/// Shopee doesn't charge when no product exists for the IDs sent (a sold-out,
+/// unavailable or removed product is a completed job there, and is charged).
 export type Jobs = {
   total: number;
   completed: number;
   failed: number;
   pending: number;
   notFound: number | null;
+  notFoundBilled: boolean;
   billable: number | null;
 };
 
@@ -190,13 +195,14 @@ function readKeyInfo(raw: Record<string, unknown>): KeyInfo | null {
 /// Older backends report four job states; the PDP orchestrator adds two more.
 /// The extras stay null when absent so the UI can hide them rather than show a
 /// confident zero.
-function readJobs(jobs: Record<string, unknown>): Jobs {
+function readJobs(jobs: Record<string, unknown>, notFoundBilled = true): Jobs {
   return {
     total: num(jobs["total"]),
     completed: num(jobs["completed"]),
     failed: num(jobs["failed"]),
     pending: num(jobs["pending"]),
     notFound: maybeNum(jobs["not_found"]),
+    notFoundBilled,
     billable: maybeNum(jobs["billable"]),
   };
 }
@@ -207,9 +213,9 @@ function readJobs(jobs: Record<string, unknown>): Jobs {
 /// job a client *submits* — it includes jobs that later failed, and it was
 /// reset when the prepaid package was set up. So it matches neither the stated
 /// policy (failed / captcha / pending aren't charged) nor the client's real
-/// history. `jobs.billable` = completed + not_found is exactly what the client
-/// is charged for, counted from their first request — so we show that as "used"
-/// and derive "remaining" from it.
+/// history. `jobs.billable` is exactly what the client is charged for, counted
+/// from their first request — so we show that as "used" and derive "remaining"
+/// from it.
 ///
 /// Only override when there's a real quota to bill against and a billable figure
 /// to use; an unlimited or quota-less key keeps whatever the backend said.
@@ -300,7 +306,7 @@ function adaptShopee(raw: Record<string, unknown>): NormalizedUsage {
   }
 
   const jobsRaw = isRecord(raw["jobs"]) ? raw["jobs"] : null;
-  const jobs = jobsRaw ? readJobs(jobsRaw) : null;
+  const jobs = jobsRaw ? readJobs(jobsRaw, false) : null; // not found is free
 
   const byDate: Record<string, { total: number; by: Record<string, number> }> = {};
   for (const d of daily) byDate[d.date] = { total: d.total, by: d.by };
@@ -382,7 +388,7 @@ function adaptGeneric(raw: Record<string, unknown>): NormalizedUsage {
     owner: typeof raw["owner"] === "string" ? raw["owner"] : null,
     pricing: readPricing(raw),
     byDate,
-    // Bill off jobs.billable (completed + not found), not the raw request meter
+    // Bill off jobs.billable, not the raw request meter
     // — the same rule adaptShopee uses. Without this, USED and the cost card
     // counted every request (incl. failed / retries), not the billable jobs.
     credits: billFromBillable(readCredits(raw), jobs),

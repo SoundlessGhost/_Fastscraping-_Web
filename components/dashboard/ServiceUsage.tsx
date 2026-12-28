@@ -498,7 +498,7 @@ export default function ServiceUsage({
   }, [days]);
 
   // Estimated spend, computed on the same basis as the "Used" credit figure
-  // (billable requests = completed + not found), so the two can never disagree.
+  // (the backend's billable requests), so the two can never disagree.
   // Falls back to lifetime requests for a backend that reports no credits.
   const cost = useMemo(() => {
     const price = usage?.pricing;
@@ -649,7 +649,8 @@ export default function ServiceUsage({
     const total = billableTracksLifetime ? jobs.total : completed + failed + pending;
     return {
       completed,
-      success: Math.max(0, completed - notFound),
+      // Only take not-found jobs out where the backend counts them as completed.
+      success: jobs.notFoundBilled ? Math.max(0, completed - notFound) : completed,
       notFound,
       failed,
       total,
@@ -1180,11 +1181,10 @@ export default function ServiceUsage({
                       <div className="dash-health-l">completed</div>
                     </div>
                     <div className="dash-health-cell">
-                      {/* Pure success = completed − not found. The backend's
-                          `completed` already counts not-found jobs (completed =
-                          billable = success + not found), so showing it raw made
-                          "success" equal "completed" and the three cells stopped
-                          adding up. Temu has no not-found, so success = completed. */}
+                      {/* Where not-found jobs are billed (ANA), `completed`
+                          already counts them, so pure success = completed − not
+                          found. Shopee doesn't bill them and Temu has none, so
+                          there success = completed. */}
                       <div className="dash-health-v">
                         {nf.format(jobHealth.success)}
                       </div>
@@ -1218,7 +1218,14 @@ export default function ServiceUsage({
                   </div>
                   {jobs.billable !== null && (
                     <div className="su-billnote">
-                      Completed = success + not found — the jobs you&apos;re charged for. Failed and pending jobs aren&apos;t.
+                      {jobs.notFoundBilled ? (
+                        <>Completed = success + not found — the jobs you&apos;re charged for. Failed and pending jobs aren&apos;t.</>
+                      ) : (
+                        <>
+                          You&apos;re charged for completed jobs, including products that are sold out, unavailable or removed.
+                          Not found, failed and pending jobs are free.
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
