@@ -16,6 +16,11 @@ const fail = (error: string, status = 400) => NextResponse.json({ ok: false, err
 
 /// Save the rule and switch it on. Without a saved card (or to replace it) the
 /// client first goes to Stripe's page; the rule turns on when they come back.
+///
+/// Two ways to save a card. By default Stripe checks it with a $0 request. Some
+/// banks refuse that even after the client confirmed it, yet accept a normal
+/// payment from the same card. For them `payFirst` takes the first top-up on
+/// Stripe's page and saves the card with it.
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return fail("Please sign in again.", 401);
@@ -54,20 +59,49 @@ export async function POST(req: Request) {
   const old = await prisma.autoTopup.findUnique({ where: { userId: user.id } });
   const needCard = !old?.paymentMethodId || !old.stripeCustomerId || body?.changeCard === true;
 
+  const payFirst = needCard && body?.payFirst === true;
+
   let url: string | null = null;
   let setupSessionId: string | null = null;
   if (needCard) {
+    // Only the newest page counts, so an older one must not be payable any more.
+    if (old?.setupSessionId) await stripe().checkout.sessions.expire(old.setupSessionId).catch(() => {});
+    const base = {
+      allowed_payment_method_types: ["card" as const],
+      ...(old?.stripeCustomerId ? { customer: old.stripeCustomerId } : { customer_creation: "always" as const, customer_email: user.email }),
+      client_reference_id: user.id,
+      cancel_url: `${SITE}/dashboard/billing?auto=cancelled`,
+    };
     try {
-      const s = await stripe().checkout.sessions.create({
-        mode: "setup",
-        allowed_payment_method_types: ["card"],
-        currency: "usd",
-        ...(old?.stripeCustomerId ? { customer: old.stripeCustomerId } : { customer_creation: "always", customer_email: user.email }),
-        client_reference_id: user.id,
-        metadata: { userId: user.id, purpose: "auto_topup_setup" },
-        success_url: `${SITE}/dashboard/billing?auto=saved&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${SITE}/dashboard/billing?auto=cancelled`,
-      });
+      const s = payFirst
+        ? await stripe().checkout.sessions.create({
+            ...base,
+            mode: "payment",
+            metadata: { userId: user.id, purpose: "wallet_topup", keyId: link.id, autoSetup: "1" },
+            payment_intent_data: {
+              setup_future_usage: "off_session",
+              metadata: { userId: user.id, purpose: "wallet_topup" },
+              description: "Fastscraping wallet top-up",
+            },
+            line_items: [
+              {
+                quantity: 1,
+                price_data: {
+                  currency: "usd",
+                  unit_amount: amount * 100,
+                  product_data: { name: "Fastscraping wallet balance", description: "First top-up. The card is saved for automatic top-ups." },
+                },
+              },
+            ],
+            success_url: `${SITE}/dashboard/billing?topup=success&session_id={CHECKOUT_SESSION_ID}`,
+          })
+        : await stripe().checkout.sessions.create({
+            ...base,
+            mode: "setup",
+            currency: "usd",
+            metadata: { userId: user.id, purpose: "auto_topup_setup" },
+            success_url: `${SITE}/dashboard/billing?auto=saved&session_id={CHECKOUT_SESSION_ID}`,
+          });
       url = s.url;
       setupSessionId = s.id;
     } catch (e) {
@@ -91,7 +125,7 @@ export async function POST(req: Request) {
   };
   await prisma.autoTopup.upsert({ where: { userId: user.id }, create: { userId: user.id, ...data }, update: data });
   await prisma.auditLog.create({
-    data: { actorId: user.id, action: "autotopup.save", target: link.id, meta: { amountUsd: amount, threshold, monthlyCapUsd: cap, consent: true, needCard } },
+    data: { actorId: user.id, action: "autotopup.save", target: link.id, meta: { amountUsd: amount, threshold, monthlyCapUsd: cap, consent: true, needCard, payFirst } },
   });
   return NextResponse.json({ ok: true, url });
 }

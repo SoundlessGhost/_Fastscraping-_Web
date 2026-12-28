@@ -46,17 +46,21 @@ export async function chargedThisMonth(userId: string): Promise<number> {
   return agg._sum.amountCents ?? 0;
 }
 
-/// Back from Stripe with a saved card. Works from the webhook and from the
-/// return page; only the session we are waiting for counts, and only once.
+/// Back from Stripe with a saved card: checked with $0 (mode "setup") or saved
+/// together with a first top-up (mode "payment"). Works from the webhook and
+/// from the return page; only the session we are waiting for counts, and only
+/// once. For a payment, call this after creditStripeSession, so the rule never
+/// runs on a balance that misses money just paid.
 export async function finishCardSetup(sessionId: string): Promise<boolean> {
   const row = await prisma.autoTopup.findFirst({ where: { setupSessionId: sessionId } });
   if (!row) return false;
-  const s = await stripe().checkout.sessions.retrieve(sessionId, { expand: ["setup_intent.payment_method"] });
-  if (s.mode !== "setup" || s.status !== "complete" || s.metadata?.userId !== row.userId) return false;
-  const si = s.setup_intent;
+  const s = await stripe().checkout.sessions.retrieve(sessionId, { expand: ["setup_intent.payment_method", "payment_intent.payment_method"] });
+  if (s.status !== "complete" || s.metadata?.userId !== row.userId) return false;
+  const intent = s.mode === "setup" ? s.setup_intent : s.mode === "payment" ? s.payment_intent : null;
   const customer = typeof s.customer === "string" ? s.customer : s.customer?.id;
-  if (!si || typeof si === "string" || si.status !== "succeeded" || !customer) return false;
-  const pm = si.payment_method;
+  if (!intent || typeof intent === "string" || intent.status !== "succeeded" || !customer) return false;
+  if (intent.object === "payment_intent" && intent.setup_future_usage !== "off_session") return false;
+  const pm = intent.payment_method;
   if (!pm || typeof pm === "string") return false;
 
   const done = await prisma.autoTopup.updateMany({

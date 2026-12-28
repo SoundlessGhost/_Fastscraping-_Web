@@ -38,11 +38,18 @@ export default async function BillingPage({
       const session = await stripe().checkout.sessions.retrieve(sp.session_id);
       if (session.metadata?.userId === user.id) {
         await creditStripeSession(session);
+        let autoOn = false;
+        if (session.metadata?.autoSetup === "1") {
+          await finishCardSetup(session.id).catch((e) => console.error("[billing] card setup lookup failed", e));
+          autoOn = !!(await prisma.autoTopup.findFirst({ where: { userId: user.id, enabled: true }, select: { userId: true } }));
+        }
         topupNote =
           session.payment_status === "paid"
             ? {
                 ok: true,
-                text: session.metadata?.keyId
+                text: autoOn
+                  ? `Payment received: ${usd(session.amount_total ?? 0)}. Your card is saved and automatic top-up is on. The request credits arrive on your API key within a minute.`
+                  : session.metadata?.keyId
                   ? `Payment received: ${usd(session.amount_total ?? 0)}. Your request credits arrive on your API key within a minute. Thank you.`
                   : `Payment received: ${usd(session.amount_total ?? 0)} added to your wallet. Thank you.`,
               }
@@ -70,7 +77,7 @@ export default async function BillingPage({
     const rule = await prisma.autoTopup.findUnique({ where: { userId: user.id }, select: { enabled: true, cardLast4: true } });
     topupNote = rule?.enabled
       ? { ok: true, text: `No new card was saved. Automatic top-up stays on with your card ending ${rule.cardLast4 ?? "••••"}.` }
-      : { ok: false, text: "No card was saved. Automatic top-up is not on." };
+      : { ok: false, text: "No card was saved. Automatic top-up is not on. If your bank declined the card, choose \"Pay now and save card\" instead." };
   }
 
   // A payment that just came in gets its invoice before the list is read.

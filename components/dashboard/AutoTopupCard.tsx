@@ -50,7 +50,7 @@ export default function AutoTopupCard({
   const card = rule?.card ? `${(rule.card.brand ?? "card").replace(/^./, (c) => c.toUpperCase())} ending ${rule.card.last4 ?? "••••"}` : null;
   const requests = key ? Math.floor((Number(amount) * 1000) / key.per1000 + 1e-6) : 0;
 
-  async function save(changeCard = false) {
+  async function save(changeCard = false, payFirst = false) {
     if (!consent) return setErr("Tick the box to allow automatic charges.");
     setBusy(true);
     setErr("");
@@ -65,6 +65,7 @@ export default function AutoTopupCard({
           monthlyCapUsd: Number(cap),
           consent,
           changeCard,
+          payFirst,
         }),
       });
       const d = await r.json().catch(() => ({}));
@@ -161,12 +162,25 @@ export default function AutoTopupCard({
               <button className="ap2-btn ap2-btn--out" onClick={() => save(true)} disabled={busy || !consent}>
                 Use a different card
               </button>
-            ) : null}
+            ) : (
+              <button className="ap2-btn ap2-btn--out" onClick={() => save(false, true)} disabled={busy || !consent}>
+                Pay ${nf.format(Number(amount) || 0)} now and save card
+              </button>
+            )}
             <button className="ap2-link" onClick={() => setOpen(false)} disabled={busy}>
               Cancel
             </button>
           </div>
-          <p className="ap2-note">Your card is saved by Stripe, not by us. Adding a card does not charge it.</p>
+          <p className="ap2-note">
+            Your card is saved by Stripe, not by us.
+            {card ? null : (
+              <>
+                {" "}
+                Adding a card does not charge it, but some banks decline a card that is saved without a payment. If yours does, pay the first
+                top-up now: the credits are added and the card is saved with it.
+              </>
+            )}
+          </p>
         </>
       ) : (
         <div className="ap2-row">

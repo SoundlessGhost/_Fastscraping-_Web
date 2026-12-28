@@ -33,6 +33,9 @@ export async function POST(req: Request) {
     if (session.metadata?.purpose !== "wallet_topup") return NextResponse.json({ received: true });
     const result = await creditStripeSession(session);
     if (result === "credited") await notifyTopup(session).catch((e) => console.error("[stripe] notify failed", e));
+    // The money is recorded. If saving the card fails here, Stripe sends the
+    // event again; crediting it twice is impossible.
+    if (session.metadata.autoSetup === "1") await finishCardSetup(session.id);
   }
 
   // Normally the worker has already recorded this from Stripe's direct answer;
