@@ -42,6 +42,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       status: d.status,
       issueDate: parseDate(d.issueDate) ?? existing.issueDate,
       dueDate: parseDate(d.dueDate),
+      // Someone decided who this is made out to; the client's form no longer fills it in.
+      billToPending: false,
     },
   });
 

@@ -162,9 +162,10 @@ export default function AutoTopupCard({
               <button className="ap2-btn ap2-btn--out" onClick={() => save(true)} disabled={busy || !consent}>
                 Use a different card
               </button>
-            ) : (
-              <button className="ap2-btn ap2-btn--out" onClick={() => save(false, true)} disabled={busy || !consent}>
-                Pay ${nf.format(Number(amount) || 0)} now and save card
+            ) : null}
+            {rule?.enabled ? null : (
+              <button className="ap2-btn ap2-btn--out" onClick={() => save(!!card, true)} disabled={busy || !consent}>
+                Pay ${nf.format(Number(amount) || 0)} now and save {card ? "a new card" : "card"}
               </button>
             )}
             <button className="ap2-link" onClick={() => setOpen(false)} disabled={busy}>
@@ -173,11 +174,11 @@ export default function AutoTopupCard({
           </div>
           <p className="ap2-note">
             Your card is saved by Stripe, not by us.
-            {card ? null : (
+            {rule?.enabled ? null : (
               <>
                 {" "}
                 Adding a card does not charge it, but some banks decline a card that is saved without a payment. If yours does, pay the first
-                top-up now: the credits are added and the card is saved with it.
+                top-up now: the credits are added and the card is saved with it. That first payment is on top of the monthly limit.
               </>
             )}
           </p>

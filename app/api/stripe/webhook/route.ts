@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
-import { Resend } from "resend";
 import type Stripe from "stripe";
-import { prisma } from "@/lib/db";
-import { COMPANY } from "@/lib/company";
-import { creditStripeSession, stripe, usd } from "@/lib/wallet";
+import { creditStripeSession, stripe } from "@/lib/wallet";
 import { finishCardSetup, settleCharge } from "@/lib/auto-topup";
 
 export const runtime = "nodejs";
@@ -31,8 +28,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ received: true });
     }
     if (session.metadata?.purpose !== "wallet_topup") return NextResponse.json({ received: true });
-    const result = await creditStripeSession(session);
-    if (result === "credited") await notifyTopup(session).catch((e) => console.error("[stripe] notify failed", e));
+    await creditStripeSession(session);
     // The money is recorded. If saving the card fails here, Stripe sends the
     // event again; crediting it twice is impossible.
     if (session.metadata.autoSetup === "1") await finishCardSetup(session.id);
@@ -46,21 +42,4 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ received: true });
-}
-
-async function notifyTopup(session: Stripe.Checkout.Session) {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return;
-  const user = await prisma.user.findUnique({ where: { id: session.metadata?.userId ?? "" }, select: { email: true } });
-  const amount = usd(session.amount_total ?? 0);
-  await new Resend(key).emails.send({
-    from: process.env.CONTACT_FROM ?? "Fastscraping <notes@fastscraping.com>",
-    to: process.env.BILLING_NOTIFY_TO ?? process.env.CONTACT_TO ?? COMPANY.email,
-    subject: `[Wallet] ${amount} card top-up · ${user?.email ?? "unknown"}`,
-    text: `${user?.email ?? "A client"} added ${amount} to their wallet by card.\nStripe session: ${session.id}\n\n${
-      session.metadata?.keyId
-        ? "Request credits are added to their API key automatically."
-        : "It stays in the wallet. Move it onto their API key credits from Admin > Users."
-    }`,
-  });
 }

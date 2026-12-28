@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth/session";
 import { stripe, walletConfig } from "@/lib/wallet";
 import { readCreditKey, requestsFor } from "@/lib/credits";
-import { autoTopupEnabled } from "@/lib/auto-topup";
+import { autoTopupEnabled, closeCardPage } from "@/lib/auto-topup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -56,16 +56,25 @@ export async function POST(req: Request) {
   });
   if (recent >= 10) return fail("Too many attempts. Try again in an hour or contact support.", 429);
 
-  const old = await prisma.autoTopup.findUnique({ where: { userId: user.id } });
-  const needCard = !old?.paymentMethodId || !old.stripeCustomerId || body?.changeCard === true;
+  let old = await prisma.autoTopup.findUnique({ where: { userId: user.id } });
+  let justSaved = false;
+  if (old?.setupSessionId) {
+    try {
+      justSaved = (await closeCardPage(old.setupSessionId)) === "saved";
+    } catch (e) {
+      console.error("[auto-topup] last card page is unclear", (e as Error)?.message);
+      return fail("Your last card page is still being processed. Refresh this page in a minute.", 409);
+    }
+    if (justSaved) old = await prisma.autoTopup.findUnique({ where: { userId: user.id } });
+  }
+  const needCard = !old?.paymentMethodId || !old.stripeCustomerId || (body?.changeCard === true && !justSaved);
 
-  const payFirst = needCard && body?.payFirst === true;
+  // Never while a rule is running: it could charge the old card at the same time.
+  const payFirst = needCard && body?.payFirst === true && !old?.enabled;
 
   let url: string | null = null;
   let setupSessionId: string | null = null;
   if (needCard) {
-    // Only the newest page counts, so an older one must not be payable any more.
-    if (old?.setupSessionId) await stripe().checkout.sessions.expire(old.setupSessionId).catch(() => {});
     const base = {
       allowed_payment_method_types: ["card" as const],
       ...(old?.stripeCustomerId ? { customer: old.stripeCustomerId } : { customer_creation: "always" as const, customer_email: user.email }),

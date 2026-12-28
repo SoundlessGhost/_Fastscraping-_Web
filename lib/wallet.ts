@@ -2,6 +2,8 @@ import "server-only";
 import Stripe from "stripe";
 import { prisma } from "@/lib/db";
 import { applyTopup } from "@/lib/credits";
+import { notifyTeam } from "@/lib/billing-email";
+import { usd } from "@/lib/money";
 
 /// Prepaid wallet: clients add USD by card (Stripe Checkout) or by bank
 /// transfer against an invoice. Card data never touches this server; Stripe
@@ -59,7 +61,7 @@ export async function walletBalanceCents(userId: string): Promise<number> {
   return agg._sum.amountCents ?? 0;
 }
 
-export { usd } from "@/lib/money";
+export { usd };
 
 /// Credit a paid Checkout Session exactly once. Safe to call from both the
 /// webhook and the success redirect: the unique stripeSessionId makes the
@@ -69,7 +71,7 @@ export async function creditStripeSession(session: Stripe.Checkout.Session): Pro
   const userId = session.metadata?.userId ?? session.client_reference_id ?? "";
   const cents = session.amount_total ?? 0;
   if (!userId || cents <= 0 || (session.currency ?? "usd").toLowerCase() !== "usd") return "skipped";
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
   if (!user) return "skipped";
   const applyKeyId = session.metadata?.keyId || null;
   let txnId: string;
@@ -94,6 +96,14 @@ export async function creditStripeSession(session: Stripe.Checkout.Session): Pro
   await prisma.auditLog.create({
     data: { actorId: userId, action: WALLET_TOPUP_ACTION, target: session.id, meta: { cents, source: "stripe" } },
   });
+  // Told from here, so it goes out whoever hears of the payment first: the
+  // webhook or the client's return page.
+  void notifyTeam(
+    `[Wallet] ${usd(cents)} card top-up · ${user.email}`,
+    `${user.email} added ${usd(cents)} to their wallet by card.\nStripe session: ${session.id}\n\n${
+      applyKeyId ? "Request credits are added to their API key automatically." : "It stays in the wallet. Move it onto their API key credits from Admin > Users."
+    }`,
+  );
   // Turn it into request credits right away. If the key's backend is slow, the
   // billing worker picks it up again within a minute.
   if (applyKeyId) void applyTopup(txnId).catch((e) => console.error("[wallet] apply failed, will retry", e));

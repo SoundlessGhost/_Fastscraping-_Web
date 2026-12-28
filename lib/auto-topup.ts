@@ -2,7 +2,7 @@ import "server-only";
 import Stripe from "stripe";
 import type { AutoCharge, AutoTopup } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/db";
-import { stripe, walletConfig } from "@/lib/wallet";
+import { creditStripeSession, stripe, walletConfig } from "@/lib/wallet";
 import { applyTopup, creditsEnabled, lockWallet, moveToCredits, readCreditKey } from "@/lib/credits";
 import { notifyClient, notifyTeam } from "@/lib/billing-email";
 import { issueTopupInvoices } from "@/lib/topup-invoice";
@@ -83,6 +83,27 @@ export async function finishCardSetup(sessionId: string): Promise<boolean> {
     await stripe().paymentMethods.detach(row.paymentMethodId).catch(() => {});
   }
   return true;
+}
+
+/// Before a new card page opens: what became of the last one? "saved" means the
+/// client did finish it and we just had not heard yet, so they must not be sent
+/// to pay again. "clear" means it can no longer be used. Throws when Stripe can
+/// not tell, or when it was paid this very moment.
+export async function closeCardPage(sessionId: string): Promise<"saved" | "clear"> {
+  let s: Stripe.Checkout.Session;
+  try {
+    s = await stripe().checkout.sessions.retrieve(sessionId);
+  } catch (e) {
+    if (e instanceof Stripe.errors.StripeInvalidRequestError && e.code === "resource_missing") return "clear";
+    throw e;
+  }
+  if (s.status === "open") {
+    await stripe().checkout.sessions.expire(sessionId);
+    return "clear";
+  }
+  if (s.status !== "complete") return "clear";
+  if (s.mode === "payment") await creditStripeSession(s); // money first, as everywhere
+  return (await finishCardSetup(sessionId)) ? "saved" : "clear";
 }
 
 /// Record a successful automatic payment exactly once and turn it into credits.
