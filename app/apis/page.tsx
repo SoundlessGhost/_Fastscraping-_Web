@@ -107,7 +107,7 @@ curl $BASE_URL/jobs/8f2c91 \\
           </div>
           <div className="fsx-card-sm" style={{ fontSize: 14, color: "#5B5676", lineHeight: 1.5 }}>
             <strong style={{ color: "#16131F", fontSize: 15 }}>Billing rules</strong>
-            <span>1 successful job = 1 billable request. A Shopee product that is sold out, unavailable or removed is still a successful job. Pending, failed or not-found jobs (no product exists for the IDs) are free.</span>
+            <span>1 successful job = 1 billable request. A Shopee product that is sold out, unavailable or removed is still a successful job. In Taiwan, so is a product that is not found (no product exists for the IDs); in other markets not-found jobs are free. Pending and failed jobs are always free.</span>
             <span>Results cached for 2 hours. Resubmitting the same item inside that window returns the cached result.</span>
             <span>Your key comes with your trial; examples here are illustrative.</span>
           </div>

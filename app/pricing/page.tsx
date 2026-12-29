@@ -18,7 +18,7 @@ const DRIVERS = [
 ];
 
 const FAQ = [
-  ["What counts as a successful request?", "A job that returns a final answer for the product or page you asked for. For Shopee product requests, that includes products that are sold out, unavailable or removed on Shopee: you get that status, and it counts as one successful request. Pending, failed and blocked jobs are free and can be retried. Not-found jobs, where no product exists for the IDs you sent, are free too."],
+  ["What counts as a successful request?", "A job that returns a final answer for the product or page you asked for. For Shopee product requests, that includes products that are sold out, unavailable or removed on Shopee: you get that status, and it counts as one successful request. Pending, failed and blocked jobs are free and can be retried. Not-found jobs, where no product exists for the IDs you sent, are free too, except in Shopee Taiwan: there you get Shopee's own not-found answer, and it counts as one successful request."],
   ["Is there a minimum?", "No minimum on APIs. Pipelines are monthly and can be cancelled with 30 days' notice."],
   ["How do we pay?", "Monthly invoice in USD. Card (Stripe), PayPal or bank transfer. A usage export is available for reconciliation. See the Refund & Cancellation policy for the details."],
 ];
@@ -66,8 +66,8 @@ export default function PricingPage() {
           </div>
           <ul className="fsx-list">
             <li>Free trial: 1,000 requests, no card</li>
-            <li>Failed, blocked or not-found jobs are never billed</li>
-            <li>Shopee products that are sold out, unavailable or removed count as successful requests</li>
+            <li>Failed or blocked jobs are never billed</li>
+            <li>Shopee products that are sold out, unavailable or removed count as successful requests. In Taiwan, so do products that are not found; in other markets those are free</li>
             <li>Usage dashboard and monthly billing export</li>
           </ul>
           <Link className="fsx-btn" href="/contact" style={{ marginTop: "auto" }}>

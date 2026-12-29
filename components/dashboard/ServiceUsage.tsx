@@ -1183,8 +1183,8 @@ export default function ServiceUsage({
                     <div className="dash-health-cell">
                       {/* Where not-found jobs are billed (ANA), `completed`
                           already counts them, so pure success = completed − not
-                          found. Shopee doesn't bill them and Temu has none, so
-                          there success = completed. */}
+                          found. Temu has none. Shopee bills them in Taiwan only,
+                          as a completed job, so there success = completed. */}
                       <div className="dash-health-v">
                         {nf.format(jobHealth.success)}
                       </div>
@@ -1223,7 +1223,8 @@ export default function ServiceUsage({
                       ) : (
                         <>
                           You&apos;re charged for completed jobs, including products that are sold out, unavailable or removed.
-                          Not found, failed and pending jobs are free.
+                          In Taiwan that includes products that are not found; in other markets those are free. Failed and
+                          pending jobs are always free.
                         </>
                       )}
                     </div>

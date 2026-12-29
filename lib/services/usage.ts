@@ -46,8 +46,10 @@ export type Pricing = { per1000: number; currency: string };
 ///
 /// Whether `notFound` is inside `billable` depends on the backend, and
 /// `notFoundBilled` says which: ANA charges for a valid search with no flights;
-/// Shopee doesn't charge when no product exists for the IDs sent (a sold-out,
-/// unavailable or removed product is a completed job there, and is charged).
+/// on Shopee a sold-out, unavailable or removed product is a completed job and is
+/// charged. When no product exists for the IDs sent, Shopee Taiwan completes and
+/// charges the job too; the other markets end it as not_found, free of charge.
+/// The backend reports one not-found figure for both, so it is never subtracted.
 export type Jobs = {
   total: number;
   completed: number;
@@ -306,7 +308,7 @@ function adaptShopee(raw: Record<string, unknown>): NormalizedUsage {
   }
 
   const jobsRaw = isRecord(raw["jobs"]) ? raw["jobs"] : null;
-  const jobs = jobsRaw ? readJobs(jobsRaw, false) : null; // not found is free
+  const jobs = jobsRaw ? readJobs(jobsRaw, false) : null; // not found: charged in Taiwan only
 
   const byDate: Record<string, { total: number; by: Record<string, number> }> = {};
   for (const d of daily) byDate[d.date] = { total: d.total, by: d.by };
